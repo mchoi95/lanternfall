@@ -9,7 +9,7 @@ const [stepsFile, ...flags] = process.argv.slice(2);
 const prof = path.join(SP, 'profile' + (process.env.DEV ? '-' + process.env.DEV.replace(/\W/g, '') : ''));
 if (flags.includes('--fresh')) fs.rmSync(prof, { recursive: true, force: true });
 const dev = devices[process.env.DEV || 'iPhone 13'];
-const ctx = await chromium.launchPersistentContext(prof, { ...dev, deviceScaleFactor: 1, args: ['--autoplay-policy=no-user-gesture-required'] });
+const ctx = await chromium.launchPersistentContext(prof, { ...dev, deviceScaleFactor: 1, permissions: ['clipboard-read', 'clipboard-write'], args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = ctx.pages()[0] || (await ctx.newPage());
 const errs = [];
 page.on('pageerror', (e) => { errs.push(e.message); console.log('PAGEERROR', e.message, e.stack?.split('\n').slice(0, 3).join(' | ')); });

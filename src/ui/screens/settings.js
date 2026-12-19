@@ -6,6 +6,7 @@ import { sfx, music } from '../sound.js';
 import { requestTiltPermission } from '../tilt.js';
 import { applySettings } from '../prefs.js';
 import { save, persist, resetSave } from '../../save.js';
+import { copySaveCode, shareSaveFile, restoreSave, lastBackupText } from '../backup.js';
 
 export function settingsScreen() {
   const S = save.settings;
@@ -35,6 +36,9 @@ export function settingsScreen() {
     b.addEventListener('click', async () => { sfx('tap'); S[key] = !S[key]; b.classList.toggle('on', S[key]); commit(); after && after(S[key]); });
     return h('div', { class: 'set-row' }, h('label', {}, label), b);
   };
+  const bkStatus = h('div', { class: 'bk-status' });
+  const refresh = () => { bkStatus.textContent = lastBackupText(); bkStatus.classList.toggle('never', !save.lastBackup); };
+  refresh();
   body.append(
     h('h3', { class: 't-deco' }, 'Sound'),
     slider('Music', 'music'), slider('Effects', 'sfx'),
@@ -46,6 +50,14 @@ export function settingsScreen() {
     choice('Animation speed', 'speed', [[1, 'Stately'], [1.5, 'Brisk'], [2.2, 'Swift']]),
     toggle('Tilt for holographic foil', 'tilt', async (on) => { if (on) { const ok = await requestTiltPermission(); if (!ok) toast('Motion access was declined — foil follows your finger instead.'); } }),
     toggle('Reduce motion', 'reduceMotion'),
+    h('div', { class: 'hr-orn' }),
+    h('h3', { class: 't-deco' }, 'Your Chronicle'),
+    h('div', { class: 'set-note bk-note' }, 'Your progress saves automatically on this phone. Back it up to keep it safe, or to carry it to another phone or browser.'),
+    bkStatus,
+    h('div', { class: 'set-btns bk-btns' },
+      h('button', { class: 'btn small', onclick: () => { sfx('tap'); copySaveCode(refresh); } }, 'Copy save code'),
+      h('button', { class: 'btn small', onclick: () => { sfx('tap'); shareSaveFile(refresh); } }, 'Save to file'),
+      h('button', { class: 'btn small azure', onclick: restoreSave }, 'Restore a save')),
     h('div', { class: 'hr-orn' }),
     h('div', { class: 'set-btns' },
       h('button', { class: 'btn small', onclick: credits }, 'Credits'),

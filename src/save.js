@@ -6,7 +6,7 @@ const DEFAULT = () => ({
   v: 1, started: false, faction: null, gold: 0, packs: {}, collection: {}, gilded: {}, decks: [], activeDeck: null,
   campaign: { done: [] }, stats: { wins: 0, losses: 0, games: 0, packsOpened: 0 },
   settings: { music: 0.55, sfx: 0.8, difficulty: 'standard', tilt: true, reduceMotion: false, speed: 1, ignoreSilent: true },
-  seen: {},
+  seen: {}, lastBackup: null,
 });
 export let save = load();
 function load() {
@@ -15,6 +15,9 @@ function load() {
 }
 export function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} }
 export function resetSave() { save = DEFAULT(); persist(); }
+/** Replace the chronicle with an imported one, keeping this device's settings. */
+export function replaceSave(data) { save = { ...DEFAULT(), ...data, settings: save.settings }; persist(); }
+export function markBackedUp() { save.lastBackup = Date.now(); persist(); }
 
 export const maxCopies = (id) => (CARDS[id].rarity === 'legendary' ? 1 : 2);
 export const owned = (id) => save.collection[id] || 0;

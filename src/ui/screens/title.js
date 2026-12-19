@@ -7,6 +7,7 @@ import { music, sfx } from '../sound.js';
 import { requestTiltPermission } from '../tilt.js';
 import { save } from '../../save.js';
 import { confirmBox } from '../common.js';
+import { restoreSave } from '../backup.js';
 import { factionScreen } from './faction.js';
 import { hubScreen } from './hub.js';
 
@@ -25,7 +26,10 @@ export function titleScreen() {
   const btns = h('div', { class: 'tt-btns' });
   const begin = h('button', { class: 'btn primary tt-go' }, save.started ? 'Continue' : 'Begin');
   btns.append(begin);
-  if (save.started) btns.append(h('button', { class: 'btn small tt-new' }, 'New Chronicle'));
+  const small = h('div', { class: 'tt-small' });
+  if (save.started) small.append(h('button', { class: 'btn small tt-new' }, 'New Chronicle'));
+  small.append(h('button', { class: 'btn small tt-restore', onclick: () => { requestTiltPermission(); restoreSave(); } }, 'Restore a Save'));
+  btns.append(small);
   el.append(btns, h('div', { class: 'tt-foot' }, 'Best with sound on · Tilt your phone to catch the light'));
   titleArtURL().then((u) => { el.querySelector('.tt-glass').style.backgroundImage = `url(${u})`; el.classList.add('lit'); });
 

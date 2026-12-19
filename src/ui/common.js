@@ -29,7 +29,7 @@ export function confirmBox(title, text, yes = 'Yes', no = 'No') {
     const body = h('div', { class: 'confirm parchment panel' }, h('h3', { class: 't-deco' }, title), h('p', {}, text));
     const row = h('div', { class: 'row-btns' });
     let m;
-    row.append(h('button', { class: 'btn small', onclick: () => { sfx('back'); m.close(); res(false); } }, no), h('button', { class: 'btn small primary', onclick: () => { sfx('tap'); m.close(); res(true); } }, yes));
+    row.append(h('button', { class: 'btn small', onclick: () => { sfx('back'); res(false); m.close(); } }, no), h('button', { class: 'btn small primary', onclick: () => { sfx('tap'); res(true); m.close(); } }, yes));
     body.append(row);
     m = modal(body, { onClose: () => res(false) });
   });
