@@ -1462,11 +1462,66 @@ const SFX = {
 let E = null, pending = null, mvol = MUSIC_DEF, svol = SFX_DEF, timer = 0, hooked = false, ignoreSilent = false, silentEl = null;
 const isIOS = () => typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 function tick() { try { if (E) E.tick(); } catch (_) { /* */ } }
+// ---- lifecycle: iOS Safari can leave the context 'interrupted', 'suspended', or 'running' with a frozen clock after an app
+// switch, a call or Siri. Resume when we can; verify the clock really moves; and if it doesn't, rebuild the whole engine on
+// the next tap (a new AudioContext must be created inside a user gesture on iOS).
+let broken = false, hiddenAt = 0, lastCt = -1, lastWall = 0, checkTimers = [];
+function curTrack() { return E && E.cur && !E.cur.stopped && !E.cur.finished && E.cur.spec.loop !== false ? E.cur.name : null; }
 function resumeIfNeeded() {
   if (!E) return; const c = E.ctx;
   if (typeof document !== 'undefined' && document.hidden) return;
-  if (c.state !== 'running' && c.state !== 'closed') { try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* */ } }
+  if (c.state === 'closed') { broken = true; return; }
+  if (c.state !== 'running') { try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* */ } }
   if (silentEl && silentEl.paused) { try { const p = silentEl.play(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* */ } }
+}
+/** After returning to the page: is the audio clock actually advancing? If not, flag for a rebuild on the next tap. */
+function healthCheck(delays = [350, 1200, 3000]) {
+  for (const t of checkTimers) clearTimeout(t);
+  checkTimers = delays.map((ms) => setTimeout(() => {
+    if (!E || (typeof document !== 'undefined' && document.hidden)) return;
+    const c = E.ctx, t0 = c.currentTime;
+    if (c.state !== 'running') { resumeIfNeeded(); if (ms >= 1200) broken = true; return; }
+    setTimeout(() => { if (E && E.ctx === c && c.state === 'running' && c.currentTime - t0 < 0.05) broken = true; }, 250);
+  }, ms));
+}
+function rebuild() {
+  if (!E || typeof window === 'undefined') return;
+  const old = E, track = curTrack();
+  broken = false;
+  try { for (const p of old.players) p.kill && p.kill(old.ctx.currentTime); } catch (_) { /* */ }
+  try { old.ctx.onstatechange = null; old.ctx.close().catch(() => {}); } catch (_) { /* */ }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ctx; try { ctx = new AC({ latencyHint: 'interactive' }); } catch (_) { ctx = new AC(); }
+  E = new Engine(ctx, false);
+  E.bufs = old.bufs; // rendered instrument buffers aren't tied to a context — keep them
+  E.setVol(mvol, svol, true);
+  ctx.onstatechange = onState;
+  try { const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0); } catch (_) { /* unlock */ }
+  try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* */ }
+  if (silentEl) { try { silentEl.pause(); } catch (_) { /* */ } silentEl = null; }
+  applySession();
+  if (track) E.playMusic(track, { fadeIn: 1.2 });
+  healthCheck([600, 2000]);
+}
+function onState() {
+  if (!E) return;
+  const st = E.ctx.state;
+  if (st === 'running') { tick(); return; }
+  // interrupted / suspended while we're visible (call, Siri, another app's audio): try to come back, then verify
+  if (typeof document !== 'undefined' && !document.hidden) { resumeIfNeeded(); healthCheck(); }
+}
+/** Runs inside every tap: the one moment iOS lets us start or restart audio. */
+function onGesture() {
+  if (!E) return;
+  if (broken || E.ctx.state === 'closed') { rebuild(); return; }
+  if (navigator.audioSession && ignoreSilent) { try { navigator.audioSession.type = 'playback'; } catch (_) { /* */ } }
+  resumeIfNeeded();
+  if (E.ctx.state !== 'running') healthCheck([500, 1500]);
+}
+function onReturn() {
+  if (!E || (typeof document !== 'undefined' && document.hidden)) return;
+  resumeIfNeeded();
+  healthCheck();
 }
 function applySession() {
   try {
@@ -1484,17 +1539,27 @@ function applySession() {
 }
 function hook() {
   if (hooked || typeof document === 'undefined') return; hooked = true;
-  const g = () => resumeIfNeeded();
-  for (const ev of ['pointerdown', 'touchend', 'mousedown', 'keydown']) document.addEventListener(ev, g, { capture: true, passive: true });
+  // touchend and click count as user activation on every iOS version; pointerdown only on newer ones
+  for (const ev of ['pointerdown', 'touchend', 'mousedown', 'click', 'keydown']) document.addEventListener(ev, onGesture, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => {
     if (!E) return;
     try {
-      if (document.hidden) { if (E.ctx.state === 'running') E.ctx.suspend().catch(() => {}); if (silentEl) silentEl.pause(); }
-      else resumeIfNeeded();
+      if (document.hidden) { hiddenAt = Date.now(); if (E.ctx.state === 'running') E.ctx.suspend().catch(() => {}); if (silentEl) silentEl.pause(); }
+      else onReturn();
     } catch (_) { /* */ }
   });
   addEventListener('pagehide', () => { try { if (E && E.ctx.state === 'running') E.ctx.suspend().catch(() => {}); } catch (_) { /* */ } });
-  addEventListener('pageshow', () => resumeIfNeeded());
+  addEventListener('pageshow', onReturn);
+  addEventListener('focus', onReturn);
+  // watchdog: while visible, a 'running' context whose clock has stopped is dead
+  setInterval(() => {
+    if (!E || document.hidden) { lastCt = -1; return; }
+    const c = E.ctx, now = Date.now();
+    if (c.state === 'running') {
+      if (lastCt >= 0 && now - lastWall > 1500 && c.currentTime - lastCt < 0.05) broken = true;
+      if (c.currentTime !== lastCt) { lastCt = c.currentTime; lastWall = now; }
+    } else { lastCt = -1; lastWall = now; }
+  }, 1000);
 }
 function warmup() {
   if (!E) return;
@@ -1513,7 +1578,7 @@ export const Audio = {
         let ctx; try { ctx = new AC({ latencyHint: 'interactive' }); } catch (_) { ctx = new AC(); }
         E = new Engine(ctx, false); E.setVol(mvol, svol, true);
         hook(); timer = setInterval(tick, TICK_MS); warmup();
-        ctx.onstatechange = () => { if (ctx.state === 'running') tick(); };
+        ctx.onstatechange = onState;
         try { const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0); } catch (_) { /* unlock */ }
       }
       applySession();
@@ -1529,6 +1594,8 @@ export const Audio = {
   /** opt-in: on iOS, keep playing when the ringer/silent switch is on (uses navigator.audioSession or a silent <audio> loop) */
   setIgnoreSilentSwitch(on) { try { ignoreSilent = !!on; if (E) applySession(); } catch (_) { /* */ } },
   get ready() { return !!E && E.ctx.state === 'running'; },
+  _ctx() { return E && E.ctx; },
+  get _broken() { return broken; },
   get track() { return E && E.cur && !E.cur.stopped ? E.cur.name : pending; },
   get musicVolume() { return mvol; },
   get sfxVolume() { return svol; },
