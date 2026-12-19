@@ -1,0 +1,89 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Lanternfall audio harness</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:14px system-ui;background:#1b1410;color:#eadbc0;padding:12px}button{margin:3px;padding:8px 10px;font-size:14px}</style>
+</head><body>
+<h3>Lanternfall audio harness</h3>
+<div id="music"></div><hr><div id="sfx"></div><pre id="log"></pre>
+<script type="module">
+import Audio from '/src/audio.js';
+window.LF = Audio;
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message)));
+window.harnessErrors = errors;
+// ------- manual buttons (for a human listening on a phone) -------
+const mk = (el, label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { Audio.init(); fn(); }; document.getElementById(el).appendChild(b); };
+for (const t of Audio.tracks) mk('music', t, () => Audio.playMusic(t));
+mk('music', 'stop', () => Audio.stopMusic());
+const opts = { summon: ['concord','thornwood','cinder','drowned'], spellCast: ['concord','thornwood','cinder','drowned','gloam'], spellImpact: ['concord','thornwood','cinder','drowned'] };
+for (const s of Audio.sfxNames) {
+  if (opts[s]) for (const f of opts[s]) mk('sfx', s + ':' + f, () => Audio.sfx(s, { faction: f }));
+  else if (s === 'cardReveal') for (const r of ['common','uncommon','rare','legendary']) mk('sfx', s + ':' + r, () => Audio.sfx(s, { rarity: r }));
+  else if (s === 'hit') for (const a of [1, 4, 9]) mk('sfx', s + ':' + a, () => Audio.sfx(s, { amount: a }));
+  else mk('sfx', s, () => Audio.sfx(s));
+}
+// ------- analysis -------
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc; } }
+  }
+}
+const db = x => 20 * Math.log10(Math.max(x, 1e-9));
+window.analyze = (buf, o = {}) => {
+  const sr = buf.sampleRate, L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, n = L.length;
+  const skip = Math.floor((o.skip || 0) * sr);
+  let peak = 0, ss = 0, dc = 0, nan = 0, cnt = 0;
+  for (let i = skip; i < n; i++) { const a = L[i], b = R[i]; if (!Number.isFinite(a) || !Number.isFinite(b)) { nan++; continue; }
+    peak = Math.max(peak, Math.abs(a), Math.abs(b)); ss += a * a + b * b; dc += a + b; cnt += 2; }
+  const rms = Math.sqrt(ss / Math.max(1, cnt));
+  // windowed rms (0.5 s), active region
+  const w = Math.floor(sr * 0.5), wins = [];
+  for (let i = skip; i + w <= n; i += w) { let s = 0; for (let k = i; k < i + w; k++) s += L[k] * L[k] + R[k] * R[k]; wins.push(db(Math.sqrt(s / (2 * w)))); }
+  // spectrum
+  const N = 4096, nw = Math.min(160, Math.floor((n - skip) / N)), ps = new Float64Array(N / 2);
+  const hann = new Float32Array(N); for (let i = 0; i < N; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+  for (let k = 0; k < nw; k++) {
+    const st = skip + Math.floor(k * (n - skip - N) / Math.max(1, nw - 1)), re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = (L[st + i] + R[st + i]) * 0.5 * hann[i];
+    fft(re, im); for (let i = 0; i < N / 2; i++) ps[i] += re[i] * re[i] + im[i] * im[i];
+  }
+  let tot = 0, hi6 = 0, hi10 = 0, lo150 = 0, cen = 0; const bands = [0, 150, 400, 1000, 2500, 6000, 10000, 22050], be = new Array(bands.length - 1).fill(0);
+  for (let i = 1; i < N / 2; i++) { const f = i * sr / N, p = ps[i]; tot += p; cen += f * p; if (f > 6000) hi6 += p; if (f > 10000) hi10 += p; if (f < 150) lo150 += p;
+    for (let b = 0; b < be.length; b++) if (f >= bands[b] && f < bands[b + 1]) be[b] += p; }
+  // clicks: 2nd difference vs local rms of the 2nd difference
+  const d2 = new Float32Array(n); for (let i = 2; i < n; i++) d2[i] = (L[i] - 2 * L[i - 1] + L[i - 2]);
+  const B = 1024; let worst = 0, worstT = 0, clicks = 0;
+  for (let i = skip + B; i + B < n; i += B) {
+    let s = 0; for (let k = i - B; k < i + 2 * B; k++) s += d2[k] * d2[k]; const lr = Math.sqrt(s / (3 * B)) + 1e-6;
+    for (let k = i; k < i + B; k++) { const r = Math.abs(d2[k]) / lr; if (Math.abs(d2[k]) > 0.01 && r > 14) clicks++; if (Math.abs(d2[k]) > 0.005 && r > worst) { worst = r; worstT = k / sr; } }
+  }
+  const res = { dur: +(n / sr).toFixed(2), peak: +peak.toFixed(4), peakDb: +db(peak).toFixed(2), rmsDb: +db(rms).toFixed(2), dc: +(dc / Math.max(1, cnt)).toExponential(2), nan,
+    winMin: +Math.min(...wins).toFixed(1), winMax: +Math.max(...wins).toFixed(1), winMedian: +wins.slice().sort((a, b) => a - b)[wins.length >> 1]?.toFixed(1),
+    silentWins: wins.filter(x => x < -55).length, nWins: wins.length,
+    hi6: +(100 * hi6 / tot).toFixed(2), hi10: +(100 * hi10 / tot).toFixed(3), lo150: +(100 * lo150 / tot).toFixed(1), centroid: Math.round(cen / tot),
+    bands: be.map(x => +(100 * x / tot).toFixed(1)), clickRatio: +worst.toFixed(1), clickT: +worstT.toFixed(3), clicks };
+  if (o.seam) { // rms 1s before/after + click scan around seam
+    const s0 = Math.floor(o.seam * sr), rw = sr; let a = 0, b = 0; for (let i = s0 - rw; i < s0; i++) a += L[i] * L[i]; for (let i = s0; i < s0 + rw; i++) b += L[i] * L[i];
+    let wr = 0; for (let i = s0 - sr; i < s0 + sr; i += B) { let s = 0; for (let k = i - B; k < i + 2 * B; k++) s += d2[k] * d2[k]; const lr = Math.sqrt(s / (3 * B)) + 1e-6; for (let k = i; k < i + B; k++) if (Math.abs(d2[k]) > 0.005) wr = Math.max(wr, Math.abs(d2[k]) / lr); }
+    res.seam = { before: +db(Math.sqrt(a / rw)).toFixed(1), after: +db(Math.sqrt(b / rw)).toFixed(1), clickRatio: +wr.toFixed(1) };
+  }
+  return res;
+};
+window.toWav = (buf) => {
+  const ch = buf.numberOfChannels, n = buf.length, sr = buf.sampleRate, out = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); out.setUint32(4, 36 + n * ch * 2, true); w(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * ch * 2, true); out.setUint16(32, ch * 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, n * ch * 2, true);
+  const chans = []; for (let c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
+  let o = 44; for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { const v = Math.max(-1, Math.min(1, chans[c][i])); out.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); o += 2; }
+  const bytes = new Uint8Array(out.buffer); let s = ''; const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(s);
+};
+window.harnessReady = true;
+</script></body></html>

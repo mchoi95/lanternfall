@@ -1,0 +1,73 @@
+// Faction identities: names, heraldry (blazon + rendering hints), palettes, and Liege Sigils.
+export const FACTION_INFO = {
+  concord: {
+    name: 'The Aurelian Concord', short: 'Concord', seat: 'Solenne, the Cathedral-City',
+    motto: 'Lux Redeunda — The Light Shall Return',
+    blazon: 'Azure, a sun in splendour Or',
+    arms: { field: '#1d3a8f', field2: '#2a52b8', charge: 'heraldic-sun', tincture: '#e9bd45', division: 'plain' },
+    pal: { deep: '#0d1a4a', main: '#1f43a6', light: '#6f9be8', accent: '#e9bd45', accent2: '#b3202e', glow: '#ffe8a3', ink: '#0b1430' },
+    glass: ['#14328a', '#1d48b8', '#2b5fd0', '#0f246a', '#3d74e0', '#b8202e', '#e2b13a'],
+    figure: ['#f1d27a', '#e7b640', '#fbe9b0', '#f6f0dc', '#d9a12c'],
+    magic: 'Litany', element: 'light',
+  },
+  thornwood: {
+    name: 'The Thornwood Covenant', short: 'Thornwood', seat: 'The Antlered Courts of the Wyrdwood',
+    motto: 'What Falls, Takes Root',
+    blazon: 'Vert, a stag\'s head caboshed Or',
+    arms: { field: '#1f5a2a', field2: '#2e7a38', charge: 'stag-head', tincture: '#e3b04a', division: 'plain' },
+    pal: { deep: '#0e2412', main: '#2e6b2e', light: '#8fc25a', accent: '#e0a43a', accent2: '#7a3e1c', glow: '#e9f7a0', ink: '#0c1a0c' },
+    glass: ['#1f5a24', '#2f7a2e', '#4c9a32', '#173f1a', '#6aa83a', '#a85a1e', '#d9a02c'],
+    figure: ['#e3b04a', '#f0cf6a', '#c98a2a', '#f4e2a0', '#a6c95a'],
+    magic: 'the Green', element: 'leaf',
+  },
+  cinder: {
+    name: 'The Cinder Margraves', short: 'Cinder', seat: 'Hollowpeak, in the Emberwall',
+    motto: 'Light Belongs to Those Who Can Hold It',
+    blazon: 'Gules, a dragon rampant Sable, armed Or',
+    arms: { field: '#9a1a16', field2: '#c0281c', charge: 'wyvern', tincture: '#1a0f0c', edge: '#e8a93a', division: 'plain' },
+    pal: { deep: '#2a0806', main: '#a3221a', light: '#ff8a3a', accent: '#f0a830', accent2: '#2a1410', glow: '#ffc070', ink: '#1c0806' },
+    glass: ['#8f1712', '#b8261a', '#d8461e', '#5e0e0a', '#e8701e', '#2a1410', '#f0a830'],
+    figure: ['#1d120e', '#2c1a12', '#3a2216', '#f0a830', '#ffcf6a'],
+    magic: 'Pactfire', element: 'fire',
+  },
+  drowned: {
+    name: 'The Drowned Choir', short: 'Drowned', seat: 'Saltmere, above drowned Ysmeret',
+    motto: 'Nothing Is Lost That the Sea Remembers',
+    blazon: 'Barry wavy Azure and Argent, a sea-serpent Purpure',
+    arms: { field: '#163d5c', field2: '#d8e2e6', charge: 'sea-serpent', tincture: '#7a4cb0', division: 'barry-wavy' },
+    pal: { deep: '#06161f', main: '#167070', light: '#6cc8c0', accent: '#b9a6e8', accent2: '#5a3a8e', glow: '#c8fff4', ink: '#061218' },
+    glass: ['#0f4a5a', '#16707a', '#1f8a8a', '#0a2a40', '#3aa8a0', '#5a3a8e', '#8a6ac8'],
+    figure: ['#d8eef0', '#a8e0dc', '#f0f6f4', '#b9a6e8', '#8ad0c8'],
+    magic: 'Tidesong', element: 'water',
+  },
+  neutral: {
+    name: 'The Free Lands', short: 'Free Lands', seat: 'The roads between',
+    motto: 'No Lord, No Lantern',
+    blazon: 'Per pale Argent and Sable',
+    arms: { field: '#5a4a36', field2: '#8a7656', charge: 'lantern', tincture: '#e8dcc0', division: 'per-pale' },
+    pal: { deep: '#1e1912', main: '#6b5a40', light: '#c8b48a', accent: '#d9b46a', accent2: '#6a2a2a', glow: '#f5e6c0', ink: '#16110a' },
+    glass: ['#5a4a32', '#7a6440', '#8a3a2a', '#3a4a5a', '#9a8a5a', '#2a3a2a', '#c8a050'],
+    figure: ['#efe2c0', '#d8c49a', '#f6eed8', '#c8a050', '#b8b0a0'],
+    magic: 'hedge-craft', element: 'dust',
+  },
+  gloam: {
+    name: 'The Gloam', short: 'Gloam', seat: 'The Hollow beneath the world',
+    motto: '—',
+    blazon: 'Sable, a lantern extinguished Argent',
+    arms: { field: '#120c1a', field2: '#241a32', charge: 'old-lantern', tincture: '#a8a8c8', division: 'plain' },
+    pal: { deep: '#06040a', main: '#2a1c3a', light: '#8a7ab0', accent: '#a8b0d0', accent2: '#4a1a3a', glow: '#c0b8ff', ink: '#05030a' },
+    glass: ['#140e1e', '#221632', '#2e1e44', '#0a0710', '#3a2a52', '#4a1a3a', '#6a5a8a'],
+    figure: ['#a8b0d0', '#c8c8e0', '#7a7aa0', '#e0e0f0', '#8a8ab8'],
+    magic: 'the Dimming', element: 'shadow',
+  },
+};
+
+// Each Liege has one Sigil — a 2-Candle power usable once per turn.
+export const SIGILS = {
+  concord: { name: 'Raise the Penitent', cost: 2, target: null, needsBoard: true, text: 'Summon a 1/1 Penitent.', fx: [{ do: 'summon', card: 'tok_penitent', n: 1 }], icon: 'kneeling' },
+  thornwood: { name: "Hethra's Gift", cost: 2, target: 'friendlyUnit', text: 'Give a friendly unit +1/+1.', fx: [{ do: 'buff', to: 'target', atk: 1, hp: 1 }], icon: 'oak-leaf' },
+  cinder: { name: 'Kindle', cost: 2, target: 'any', text: 'Deal 1 damage.', fx: [{ do: 'damage', to: 'target', n: 1 }], icon: 'flame' },
+  drowned: { name: 'Salt-Scry', cost: 2, target: null, text: 'Draw a card. Your Liege takes 1 damage.', fx: [{ do: 'draw', n: 1 }, { do: 'damage', to: 'myLiege', n: 1 }], icon: 'nautilus-shell' },
+  gloam: { name: 'Gutter', cost: 2, target: 'enemyUnit', text: 'Give an enemy unit -1/-1.', fx: [{ do: 'weaken', to: 'target', n: 1, hp: 1 }], icon: 'candle-skull' },
+  neutral: { name: 'Muster', cost: 2, target: null, needsBoard: true, text: 'Summon a 1/2 Pikeman with Bulwark.', fx: [{ do: 'summon', card: 'tok_pikeman', n: 1 }], icon: 'bordered-shield' },
+};

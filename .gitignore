@@ -1,0 +1,4 @@
+node_modules/
+tools/audio-test/out/
+*.wav
+.DS_Store
