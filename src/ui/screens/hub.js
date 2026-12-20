@@ -14,7 +14,8 @@ import { collectionScreen } from './collection.js';
 import { decksScreen } from './decks.js';
 import { codexScreen } from './codex.js';
 import { settingsScreen } from './settings.js';
-import { startSkirmish } from './play.js';
+import { startSkirmish, savedBattleInfo, resumeSavedBattle, clearBattle } from './play.js';
+import { confirmBox } from '../common.js';
 
 export function purseEl() {
   return h('div', { class: 'purse' }, h('span', { class: 'coin' }), h('b', { class: 'purse-n' }, String(save.gold)));
@@ -44,11 +45,17 @@ export function hubScreen() {
     tile('settings', 'Settings', 'Sound, tilt, difficulty', 'cog', () => go(settingsScreen), null),
   );
   if (packs) grid.querySelector('.packs').append(h('div', { class: 'badge' }, String(packs)));
+  const pb = savedBattleInfo();
+  const resumeBar = pb ? h('div', { class: 'hub-resume' },
+    h('div', { class: 'hr-text' }, h('b', {}, 'A battle awaits'), h('span', {}, `vs ${pb.name} · turn ${pb.turn}`)),
+    h('button', { class: 'btn small', onclick: async () => { sfx('tap'); if (await confirmBox('Abandon this battle?', 'It will be lost, with no reward.', 'Abandon', 'Keep it')) { clearBattle(); resumeBar.remove(); } } }, 'Abandon'),
+    h('button', { class: 'btn small primary', onclick: () => { sfx('tap'); resumeSavedBattle(); } }, 'Resume')) : '';
   const el = h('div', { class: 'hub-scr' }, h('div', { class: 'hub-bg' }),
     h('div', { class: 'topbar' },
       h('div', { class: 'hub-who' }, armsEl(F.arms, { size: 40 }), h('div', {}, h('div', { class: 'hw-name' }, 'The Lanternbearer'), h('div', { class: 'hw-fac' }, `Sworn to the ${F.short}`))),
       purseEl()),
     h('div', { class: 'hub-body scroll' },
+      resumeBar,
       h('div', { class: 'hub-prog' }, h('div', { class: 'hp-bar' }, h('i', { style: `width:${prog}%` })), h('span', {}, `Chronicle ${prog}% · ${save.stats.wins} victories`)),
       grid));
 

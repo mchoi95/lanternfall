@@ -2,16 +2,17 @@
 import { h, wait, anim } from '../dom.js';
 import { FACTION_INFO } from '../../data/factions.js';
 import { CARDS } from '../../data/cards.js';
-import { CHAPTERS } from '../../data/campaign.js';
+import { CHAPTERS, battleById } from '../../data/campaign.js';
 import { STARTERS, PACKS, foeDeck } from '../../data/decks.js';
 import { battleScreen } from '../battle.js';
 import { cardEl } from '../card.js';
-import { armsEl, toast, manuscript, icon } from '../common.js';
+import { armsEl, toast, manuscript, icon, confirmBox } from '../common.js';
 import { inspect } from '../inspect.js';
 import { go } from '../router.js';
 import { sfx, music } from '../sound.js';
 import * as FX from '../fx.js';
 import { save, persist, addCard, addPacks, activeDeck, deckValid } from '../../save.js';
+import { loadBattle, clearBattle } from '../../battlesave.js';
 
 const NAMES = {
   concord: ['Ser Aldric the Pious', 'Sister Wenna of the Bells', 'Canon Hubert Ashbrow'],
@@ -54,7 +55,16 @@ export function storyScreen({ kicker, title, paras, faction = 'neutral', arms, f
 }
 
 /* ───────── campaign ───────── */
-export function startCampaignBattle(b, back) {
+/** Starting a different battle replaces the autosaved one — ask first. */
+async function okToReplace() {
+  const info = savedBattleInfo();
+  if (!info) return true;
+  const ok = await confirmBox('Abandon your battle?', `Your battle against ${info.name} (turn ${info.turn}) is still waiting. Starting a new one will abandon it.`, 'Abandon it', 'Keep it');
+  if (ok) clearBattle();
+  return ok;
+}
+export async function startCampaignBattle(b, back) {
+  if (!(await okToReplace())) return;
   const ch = CHAPTERS.find((c) => c.id === b.chapter);
   const foeFac = FACTION_INFO[b.foe.faction] ? b.foe.faction : 'neutral';
   go(storyScreen, {
@@ -63,12 +73,13 @@ export function startCampaignBattle(b, back) {
     onNext: () => runBattle(b, back),
   });
 }
-function runBattle(b, back) {
+function runBattle(b, back, resume = null) {
   const ch = CHAPTERS.find((c) => c.id === b.chapter);
   const isBoss = !!b.reward.card;
   go(battleScreen, {
-    player: playerCfg(),
-    foe: { ...b.foe, deck: b.deck() },
+    player: resume ? resumedPlayer(resume) : playerCfg(),
+    foe: { ...b.foe, deck: resume ? [] : b.deck() },
+    desc: { kind: 'campaign', id: b.id }, resume,
     tutorial: !!b.tutorial && !save.campaign.done.includes(b.id),
     music: b.id === 'b17' ? 'gloam' : isBoss ? 'boss' : 'battle',
     onEnd: (res) => {
@@ -91,15 +102,18 @@ function runBattle(b, back) {
 }
 
 /* ───────── skirmish ───────── */
-export function startSkirmish(faction) {
+export async function startSkirmish(faction, resume = null, savedFoe = null) {
+  if (!resume && !(await okToReplace())) return;
   const tier = save.campaign.done.length < 5 ? 1 : save.campaign.done.length < 11 ? 2 : 3;
   const names = NAMES[faction];
   const name = names[Math.floor(Math.random() * names.length)];
   const F = FACTION_INFO[faction];
-  const foe = { name, title: `Champion of the ${F.short}`, faction, hp: 30, level: tier === 1 ? 'sergeant' : 'knight', arms: { ...F.arms, division: ['per-pale', 'per-fess', 'chief', 'bordure', 'quarterly'][Math.floor(Math.random() * 5)], field2: F.pal.deep }, deck: foeDeck(faction, tier, (Math.random() * 1e9) | 0) };
+  const foe = savedFoe ? { ...savedFoe, deck: [] } : { name, title: `Champion of the ${F.short}`, faction, hp: 30, level: tier === 1 ? 'sergeant' : 'knight', arms: { ...F.arms, division: ['per-pale', 'per-fess', 'chief', 'bordure', 'quarterly'][Math.floor(Math.random() * 5)], field2: F.pal.deep }, deck: foeDeck(faction, tier, (Math.random() * 1e9) | 0) };
   const back = async () => { const { hubScreen } = await import('./hub.js'); go(hubScreen); };
+  const { deck: _d, ...foeDesc } = foe;
   go(battleScreen, {
-    player: playerCfg(), foe, music: 'battle',
+    player: resume ? resumedPlayer(resume) : playerCfg(), foe, music: 'battle',
+    desc: { kind: 'skirmish', faction, foe: foeDesc }, resume,
     onEnd: (res) => {
       const rw = { gold: res.win ? 40 : 15, packs: [], card: null };
       if (res.win) { save.skirmishWins = (save.skirmishWins || 0) + 1; if (save.skirmishWins % 3 === 0) rw.packs.push('realm'); }
@@ -108,6 +122,32 @@ export function startSkirmish(faction) {
     },
   });
 }
+
+function resumedPlayer(r) {
+  const p = r.state.players[0];
+  return { name: 'The Lanternbearer', faction: p.faction, deck: [], arms: FACTION_INFO[save.faction] ? FACTION_INFO[save.faction].arms : FACTION_INFO[p.faction].arms };
+}
+
+/* ───────── resuming an autosaved battle ───────── */
+export function savedBattleInfo() {
+  const b = loadBattle();
+  if (!b || !save.started) return null;
+  const foe = b.desc.kind === 'campaign' ? battleById(b.desc.id)?.foe : b.desc.foe;
+  if (!foe) { clearBattle(); return null; }
+  return { name: foe.name, turn: Math.max(1, Math.ceil(b.state.turn / 2)), kind: b.desc.kind };
+}
+export async function resumeSavedBattle() {
+  const b = loadBattle();
+  if (!b) return false;
+  if (b.desc.kind === 'campaign') {
+    const bt = battleById(b.desc.id);
+    if (!bt) { clearBattle(); return false; }
+    const { mapScreen } = await import('./map.js');
+    runBattle(bt, () => go(mapScreen), b);
+  } else startSkirmish(b.desc.faction, b, b.desc.foe);
+  return true;
+}
+export { clearBattle };
 
 function record(res, rw) {
   save.stats.games++;

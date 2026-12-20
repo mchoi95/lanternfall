@@ -8,6 +8,7 @@ import { requestTiltPermission } from '../tilt.js';
 import { save } from '../../save.js';
 import { confirmBox } from '../common.js';
 import { restoreSave } from '../backup.js';
+import { savedBattleInfo, resumeSavedBattle } from './play.js';
 import { factionScreen } from './faction.js';
 import { hubScreen } from './hub.js';
 
@@ -24,9 +25,11 @@ export function titleScreen() {
       h('div', { class: 'tt-sub' }, 'A Game of Shards & Sigils')),
   );
   const btns = h('div', { class: 'tt-btns' });
-  const begin = h('button', { class: 'btn primary tt-go' }, save.started ? 'Continue' : 'Begin');
+  const pendingBattle = savedBattleInfo();
+  const begin = h('button', { class: 'btn primary tt-go' }, pendingBattle ? h('span', {}, 'Resume Battle', h('span', { class: 'sub' }, `vs ${pendingBattle.name} · turn ${pendingBattle.turn}`)) : save.started ? 'Continue' : 'Begin');
   btns.append(begin);
   const small = h('div', { class: 'tt-small' });
+  if (pendingBattle) small.append(h('button', { class: 'btn small tt-hub', onclick: () => proceed(false, true) }, 'Main Hall'));
   if (save.started) small.append(h('button', { class: 'btn small tt-new' }, 'New Chronicle'));
   small.append(h('button', { class: 'btn small tt-restore', onclick: () => { requestTiltPermission(); restoreSave(); } }, 'Restore a Save'));
   btns.append(small);
@@ -34,7 +37,7 @@ export function titleScreen() {
   titleArtURL().then((u) => { el.querySelector('.tt-glass').style.backgroundImage = `url(${u})`; el.classList.add('lit'); });
 
   let timer;
-  const proceed = async (fresh) => {
+  const proceed = async (fresh, toHub = false) => {
     sfx('tap');
     requestTiltPermission();
     if (fresh && save.started) {
@@ -47,6 +50,7 @@ export function titleScreen() {
     sfx('legendaryGlow');
     await wait(350);
     if (fresh || !save.started) go(factionScreen);
+    else if (pendingBattle && !toHub) { if (!(await resumeSavedBattle())) go(hubScreen); }
     else go(hubScreen);
   };
   begin.addEventListener('click', () => proceed(false));

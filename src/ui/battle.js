@@ -11,6 +11,7 @@ import * as FX from './fx.js';
 import { sfx, music } from './sound.js';
 import { inspect } from './inspect.js';
 import { save } from '../save.js';
+import { saveBattle, clearBattle } from '../battlesave.js';
 
 const KW_ICONS = { venom: 'snake-bite', drain: 'heart-drop', fury: 'crossed-swords', bloom: 'falling-leaf' };
 const TRIGGER_ICON = (d) => (d.requiem ? 'skull' : d.vigil ? 'candle' : d.dusk ? 'moon' : d.aura ? 'banner' : d.onRite || d.onAllyDeath ? 'spark' : null);
@@ -19,7 +20,7 @@ export function battleScreen(cfg) {
   // cfg: { player: {name, faction, deck, arms}, foe: {name, title, faction, sigil, hp, level, arms, deck}, tutorial, music, onEnd(result) }
   const seed = (Math.random() * 1e9) >>> 0;
   const first = Math.random() < 0.5 ? 0 : 1;
-  const S = newGame({
+  const S = cfg.resume ? cfg.resume.state : newGame({
     seed, first, record: true,
     players: [
       { name: cfg.player.name, faction: cfg.player.faction, deck: cfg.player.deck, hp: 30 },
@@ -29,7 +30,12 @@ export function battleScreen(cfg) {
   const foeFac = FACTION_INFO[cfg.foe.faction] ? cfg.foe.faction : 'neutral';
   const myFac = cfg.player.faction;
   const el = h('div', { class: `battle bg-${foeFac}` });
-  const ui = { busy: true, mode: 'idle', handEls: new Map(), unitEls: new Map(), sel: null, lastSnap: null, castPoint: null, over: false, tipsShown: {} };
+  const ui = { busy: true, mode: 'idle', handEls: new Map(), unitEls: new Map(), sel: null, lastSnap: null, castPoint: null, over: false, tipsShown: (cfg.resume && cfg.resume.tips) || {} };
+  // autosave after every move (and when the app is hidden) so iOS unloading the page never loses the fight
+  const autosave = () => { if (cfg.desc && !ui.over && S.phase !== 'mulligan') saveBattle(cfg.desc, S, ui.tipsShown); };
+  const onHide = () => { if (document.hidden) autosave(); };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', autosave);
 
   /* ───────── layout ───────── */
   const bg = h('div', { class: 'bf-bg' }, h('div', { class: 'bf-light' }), h('div', { class: 'bf-light b2' }), h('div', { class: 'bf-vignette' }));
@@ -549,6 +555,7 @@ export function battleScreen(cfg) {
     ui.busy = true;
     el.classList.add('busy');
     const evs = apply(S, action);
+    autosave();
     await playEvents(evs);
     ui.busy = false;
     el.classList.remove('busy');
@@ -739,6 +746,7 @@ export function battleScreen(cfg) {
       const a = chooseAction(S, levelFor(cfg.foe.level));
       await wait(a.type === 'end' ? 350 : a.type === 'attack' ? 380 : 600);
       const evs = apply(S, a);
+      autosave();
       await playEvents(evs);
       if (a.type === 'end') break;
     }
@@ -814,6 +822,7 @@ export function battleScreen(cfg) {
   async function finish() {
     if (ui.over) return;
     ui.over = true;
+    clearBattle();
     el.classList.add('over');
     const win = S.winner === 0;
     await wait(500);
@@ -840,11 +849,23 @@ export function battleScreen(cfg) {
     async enter() {
       music(cfg.music || 'battle');
       sync(snapshot(S));
+      window.__battle = { S, ui, dispatch, legalActions: () => legalActions(S) };
+      if (cfg.resume) {
+        // pick up exactly where the battle was left
+        await wait(450);
+        toast(`Battle resumed · turn ${Math.max(1, Math.ceil(S.turn / 2))}`);
+        ui.busy = false;
+        refreshHints();
+        if (S.over) return finish();
+        if (S.active === 1) foeTurn();
+        return;
+      }
       await intro();
       el.classList.add('pre');
       await doMulligan();
       el.classList.remove('pre');
       const evs = beginGame(S);
+      autosave();
       sync(snapshot(S));
       await playEvents(evs);
       ui.busy = false;
@@ -853,6 +874,6 @@ export function battleScreen(cfg) {
       else tutorialTip();
       window.__battle = { S, ui, dispatch, legalActions: () => legalActions(S) };
     },
-    leave() { ui.over = true; window.__battle = null; },
+    leave() { ui.over = true; window.__battle = null; document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', autosave); },
   };
 }
